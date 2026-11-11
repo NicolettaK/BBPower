@@ -861,7 +861,8 @@ class BBCompSep(PipelineStage):
         Free moment spectra of a component: (tag, (n1, m1), (n2, m2), other)
         for each A_w<n1><m1>w<n2><m2>[_x_<other>] role in its moments block,
         i.e. the cross spectrum of the moment maps w_nm = A * dbeta^n * dp^m
-        (p = 1/T, n + m <= 2) of this component (other = None) or of this
+        (p = 1/T, n + m <= 2, or n = 3 with m = 0) of this component
+        (other = None) or of this
         component and component `other`.
         """
         key = tuple(sorted(names_mom))
@@ -879,8 +880,10 @@ class BBCompSep(PipelineStage):
             a = (int(m.group(1)), int(m.group(2)))
             b = (int(m.group(3)), int(m.group(4)))
             other = m.group(5)
-            if sum(a) > 2 or sum(b) > 2:
-                raise ValueError(f"free moment {role}: maps up to order 2")
+            # maps up to order 2, and the 3rd order in beta alone (w30)
+            if any(sum(k) > 2 and k != (3, 0) for k in (a, b)):
+                raise ValueError(f"free moment {role}: maps up to order 2 "
+                                 "(and w30)")
             if a == b == (0, 0):
                 raise ValueError(f"free moment {role}: the 0x0 term is the "
                                  "component itself (or epsilon)")
@@ -1048,7 +1051,13 @@ class BBCompSep(PipelineStage):
 
         For a Gaussian delta-beta uncorrelated with the amplitude the ratio
         is ~3 (<dbeta^4> = 3 sigma^4). A second-order map without its
-        first-order auto-spectrum must then have zero power. Enabled by
+        first-order auto-spectrum must then have zero power. The third order
+        in beta (w30) has the same margin over the Gaussian ratio,
+        <dbeta^6> = 15 sigma^6:
+
+            C[w30 x w30] <= 5 k C[w10 x w10]^3 / C[w00 x w00]^2
+
+        Enabled by
         fg_model: moments_hierarchy: k. `cov`: the output of
         moment_covariance(params), if already computed.
         """
@@ -1077,6 +1086,12 @@ class BBCompSep(PipelineStage):
                 a1 = 0. if a1 is None else a1
                 a2 = 0. if a2 is None else a2
                 if np.any(c2 > k * a1 * a2 / c00 * (1 + 1e-10)):
+                    return False
+            c3 = auto(c_name, (3, 0))
+            if c3 is not None:
+                a1 = auto(c_name, (1, 0))
+                a1 = 0. if a1 is None else a1
+                if np.any(c3 > 5 * k * a1**3 / c00**2 * (1 + 1e-10)):
                     return False
         return True
 
